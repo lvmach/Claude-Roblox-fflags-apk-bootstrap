@@ -1,0 +1,41 @@
+name: Build RoboLite APK
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip source
+        run: unzip -q RoboLite-source.zip
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: SDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+      - name: Signing key
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/rl.jks" -storepass robolite-ci -keypass robolite-ci -alias robolite -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=RoboLite"
+          echo "RL_KEYSTORE=$RUNNER_TEMP/rl.jks" >> "$GITHUB_ENV"
+          echo "RL_STORE_PASS=robolite-ci" >> "$GITHUB_ENV"
+          echo "RL_KEY_PASS=robolite-ci" >> "$GITHUB_ENV"
+          echo "RL_KEY_ALIAS=robolite" >> "$GITHUB_ENV"
+      - name: Build release APK
+        working-directory: RoboLite
+        run: gradle :app:assembleRelease --no-daemon
+      - name: Check APK size
+        working-directory: RoboLite
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          SIZE=$(stat -c%s "$APK")
+          echo "APK: $APK = $SIZE bytes"
+          [ "$SIZE" -le 31457280 ] || { echo "Lebih dari 30 MB"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RoboLite-release-apk
+          path: RoboLite/app/build/outputs/apk/release/*.apk
